@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stranger Game 2D — Hawkins Lab (versão estilo original)</title>
+<style>
+  :root {
+    --bg:#0a0d14; --hud:#e50914; --neon:#49f3ff; --neon2:#ff48c4; --text:#d7d7d7;
+    --panel:rgba(15,18,28,0.92);
+  }
+  html,body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif; overflow:hidden; }
+  header {
+    display:flex; align-items:center; justify-content:space-between; padding:8px 12px; position:relative; z-index:3;
+    background:linear-gradient(180deg, rgba(0,0,0,0.5), transparent);
+  }
+  header h1 { margin:0; font-size:13px; letter-spacing:2px; color:var(--hud); text-shadow:0 0 10px rgba(229,9,20,0.6); }
+  .stats { display:flex; gap:8px; }
+  .stats span { font-size:12px; background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.18); padding:5px 8px; border-radius:8px; }
+  .panel {
+    position:absolute; left:50%; top:52%; transform:translate(-50%,-50%); width:min(860px,92vw);
+    background:var(--panel); border:1px solid rgba(255,255,255,0.14); border-radius:14px; box-shadow:0 12px 40px rgba(0,0,0,0.6); padding:14px; z-index:4;
+  }
+  .panel h2 { margin:0 0 8px; font-size:14px; color:var(--neon); text-shadow:0 0 10px rgba(73,243,255,0.45); }
+  .chars { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+  .char { display:grid; grid-template-columns:64px 1fr; gap:10px; align-items:center; padding:10px; background:rgba(255,255,255,0.06);
+    border:1px solid rgba(255,255,255,0.14); border-radius:12px; cursor:pointer; transition:.15s; }
+  .char:hover { transform:translateY(-2px); border-color:var(--neon); }
+  .char.selected { border-color:var(--neon2); box-shadow:0 0 0 2px rgba(255,72,196,0.35) inset; }
+  .avatar { width:64px; height:64px; border-radius:8px; image-rendering:pixelated; background:#111; position:relative; overflow:hidden; }
+  .avatar::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(to bottom, rgba(255,255,255,0.05) 0 1px, transparent 1px 3px); mix-blend-mode:overlay; }
+  .avatar.eleven { background:radial-gradient(circle at 40% 35%, #ff48c4 0%, #4b1931 70%); }
+  .avatar.steve  { background:radial-gradient(circle at 50% 45%, #e6b17a 0%, #5a3b26 70%); }
+  .avatar.dustin { background:radial-gradient(circle at 40% 35%, #49f3ff 0%, #1a3d5a 70%); }
+
+  .opts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:12px 0; font-size:13px; }
+  .opt { display:flex; align-items:center; gap:8px; }
+  .opt select { background:#0f1422; color:#d7d7d7; border:1px solid rgba(255,255,255,0.2); border-radius:8px; padding:6px 10px; }
+  .start { display:inline-block; padding:10px 16px; background:linear-gradient(90deg,var(--neon),var(--neon2)); color:#001018; border:none; border-radius:12px; font-weight:700; cursor:pointer;
+    box-shadow:0 10px 24px rgba(73,243,255,0.25), 0 10px 24px rgba(255,72,196,0.15); }
+
+  #game { position:absolute; inset:0; display:grid; place-items:center; }
+  canvas#screen { width:100vw; height:calc(100vh - 46px); image-rendering:pixelated; image-rendering:crisp-edges; background:#0a0d14; }
+
+  .hud2 {
+    position:absolute; left:12px; bottom:12px; z-index:3; display:flex; gap:12px; align-items:center;
+    background:rgba(0,0,0,0.35); border:1px solid rgba(255,255,255,0.18); border-radius:10px; padding:6px 10px; font-size:12px;
+  }
+  .hearts { display:flex; gap:2px; }
+  .heart { width:14px; height:12px; background:#e50914; clip-path:polygon(50% 100%, 0 60%, 0 30%, 20% 10%, 50% 30%, 80% 10%, 100% 30%, 100% 60%); }
+  .inv { display:flex; gap:6px; align-items:center; }
+  .slot { width:16px; height:16px; border:1px solid rgba(255,255,255,0.35); border-radius:4px; background:rgba(255,255,255,0.08); }
+
+  .overlay { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,0.5); z-index:5; }
+  .overlay.hidden { display:none; }
+  .dialog { width:min(420px,92vw); background:#0f1422; border:1px solid rgba(255,255,255,0.14); border-radius:16px; padding:16px; box-shadow:0 10px 35px rgba(0,0,0,0.6); }
+  .dialog h3 { margin:0 0 8px; color:var(--neon); }
+  .dialog p { margin:0 0 10px; font-size:13px; }
+  .dialog .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .dialog button { padding:8px 12px; background:#141a2b; color:#d7d7d7; border:1px solid rgba(255,255,255,0.2); border-radius:10px; cursor:pointer; }
+  .dialog button:hover { border-color:var(--neon); }
+
+  @media (max-width:700px){
+    .chars { grid-template-columns:1fr; }
+    .opts { grid-template-columns:1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>STRANGER GAME 2D — HAWKINS LAB</h1>
+    <div class="stats">
+      <span id="score">Waffles: 0</span>
+      <span id="level">Nível: 1</span>
+      <span id="keys">Chaves: 0</span>
+    </div>
+  </header>
+
+  <div id="menu" class="panel">
+    <h2>Seleção de personagens</h2>
+    <div class="chars">
+      <div class="char selected" data-id="eleven">
+        <div class="avatar eleven"></div>
+        <div>
+          <div><strong>Eleven:</strong> Telecinese (pulso) com clique do mouse.</div>
+          <div style="font-size:12px; opacity:.9;">Elimina próximo e empurra distante.</div>
+        </div>
+      </div>
+      <div class="char" data-id="steve">
+        <div class="avatar steve"></div>
+        <div>
+          <div><strong>Steve:</strong> Taco super força (golpe frontal).</div>
+          <div style="font-size:12px; opacity:.9;">Onda de choque curta com knockback.</div>
+        </div>
+      </div>
+      <div class="char" data-id="dustin">
+        <div class="avatar dustin"></div>
+        <div>
+          <div><strong>Dustin:</strong> Gadget (campo azul).</div>
+          <div style="font-size:12px; opacity:.9;">Desacelera demogorgons em área.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="opts">
+      <label class="opt"><strong>Dificuldade:</strong>
+        <select id="difficulty">
+          <option value="easy">Fácil</option>
+          <option value="normal" selected>Normal</option>
+          <option value="hard">Difícil</option>
+        </select>
+      </label>
+      <label class="opt"><strong>Modo:</strong>
+        <select id="mode">
+          <option value="lab" selected>Laboratório Hawkins</option>
+          <option value="invertido">Mundo Invertido</option>
+        </select>
+      </label>
+      <label class="opt"><strong>Qualidade:</strong>
+        <select id="quality">
+          <option value="performance">Performance</option>
+          <option value="balanced" selected>Balanceado</option>
+          <option value="cinematic">Cinemático</option>
+        </select>
+      </label>
+    </div>
+
+    <button id="startBtn" class="start">Entrar no Laboratório</button>
+  </div>
+
+  <div id="game">
+    <canvas id="screen" width="320" height="180"></canvas>
+  </div>
+
+  <div class="hud2">
+    <div class="hearts" id="hearts"></div>
+    <div class="inv">
+      <span><strong>Inventário:</strong></span>
+      <div class="slot" id="slotKey" title="Chave"></div>
+      <div class="slot" id="slotWaffle" title="Waffle"></div>
+    </div>
+  </div>
+
+  <div id="overlay" class="overlay hidden">
+    <div class="dialog">
+      <h3 id="overlayTitle">Pausado</h3>
+      <p id="overlayMsg">Pressione P para continuar.</p>
+      <div class="row">
+        <button id="resumeBtn">Retomar</button>
+        <button id="restartBtn">Recomeçar</button>
+        <button id="menuBtn">Menu</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // Canvas
+  const canvas = document.getElementById('screen');
+  const ctx = canvas.getContext('2d');
+
+  // HUD DOM
+  const menu = document.getElementById('menu');
+  const startBtn = document.getElementById('startBtn');
+  const heartsEl = document.getElementById('hearts');
+  const scoreEl = document.getElementById('score');
+  const levelEl = document.getElementById('level');
+  const keysEl = document.getElementById('keys');
+  const slotKey = document.getElementById('slotKey');
+  const slotWaffle = document.getElementById('slotWaffle');
+  const difficultySel = document.getElementById('difficulty');
+  const modeSel = document.getElementById('mode');
+  const qualitySel = document.getElementById('quality');
+  const overlay = document.getElementById('overlay');
+  const resumeBtn = document.getElementById('resumeBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const menuBtn = document.getElementById('menuBtn');
+
+  // Estado
+  const state = {
+    running:false, paused:false, over:false,
+    level:1, score:0,
+    player:null, enemies:[], items:[], effects:[],
+    map:null, tilesize:16, gridW:20, gridH:12,
+    difficulty:'normal', mode:'lab', quality:'balanced',
+    keys:0, time:0
+  };
+
+  // Seleção personagem
+  let chosen = 'eleven';
+  document.querySelectorAll('.char').forEach(el=>{
+    el.addEventListener('click',()=>{
+      document.querySelectorAll('.char').forEach(c=>c.classList.remove('selected'));
+      el.classList.add('selected');
+      chosen = el.dataset.id;
+    });
+  });
+
+  // Input
+  const keysDown = {};
+  window.addEventListener('keydown', (e)=>{
+    keysDown[e.code]=true;
+    if(e.code==='KeyP') togglePause();
+    if(e.code==='Space') tryAbility();
+  });
+  window.addEventListener('keyup', (e)=>{ keysDown[e.code]=false; });
+  canvas.addEventListener('click', (e)=>{
+    if(!state.player || state.paused) return;
+    if(state.player.key!=='eleven') return;
+    if(state.player.cooldown>0 || state.player.energy < state.player.ability.cost) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / rect.width;
+    const sy = (e.clientY - rect.top) / rect.height;
+    const gx = Math.floor(sx * state.gridW);
+    const gy = Math.floor(sy * state.gridH);
+    usePulseAt(gx, gy);
+  });
+
+  // Sons
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx = null;
+  function ensureAudio(){ if(!audioCtx) audioCtx = new AudioCtx(); }
+  function sImpact(tone='gold'){
+    ensureAudio();
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type='triangle'; o.frequency.value = tone==='red'?160 : tone==='gold'?200 : 240;
+    g.gain.setValueAtTime(0,audioCtx.currentTime);
+    g.gain.linearRampToValueAtTime(0.28,audioCtx.currentTime+0.02);
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+0.20);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime+0.22);
+  }
+  function sPulse(){
+    ensureAudio();
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type='sine'; o.frequency.value=360;
+    g.gain.setValueAtTime(0,audioCtx.currentTime);
+    g.gain.linearRampToValueAtTime(0.25,audioCtx.currentTime+0.03);
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+0.28);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime+0.3);
+  }
+  function sFreeze(){
+    ensureAudio();
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type='square'; o.frequency.value=220;
+    g.gain.setValueAtTime(0,audioCtx.currentTime);
+    g.gain.linearRampToValueAtTime(0.22,audioCtx.currentTime+0.02);
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+0.42);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime+0.45);
+  }
+
+  // Utilitários
+  const rand = (a,b)=>Math.random()*(b-a)+a;
+  const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+  const dist = (x1,y1,x2,y2)=>Math.hypot(x2-x1,y2-y1);
+
+  // Map (salas e corredor) — 0 piso, 1 parede, 2 porta trancada
+  function buildMap(){
+    const W=state.gridW, H=state.gridH;
+    const m = Array.from({length:H},()=>Array(W).fill(0));
+    // paredes externas
+    for(let x=0;x<W;x++){ m[0][x]=1; m[H-1][x]=1; }
+    for(let y=0;y<H;y++){ m[y][0]=1; m[y][W-1]=1; }
+    // corredor central
+    for(let y=2;y<H-2;y++){ m[y][Math.floor(W/2)]=1; }
+    // salas laterais
+    for(let y=2;y<6;y++){ m[y][2]=1; m[y][6]=1; }
+    for(let x=2;x<=6;x++){ m[2][x]=1; m[5][x]=1; }
+    // portas trancadas
+    m[4][2]=2; // porta esquerda
+    m[7][W-3]=2; // porta direita
+    return m;
+  }
+
+  // Render estilo original (pixel‑art simples)
+  const colors = {
+    floor:'#1a2230', floorAlt:'#16202c',
+    wall:'#121820', door:'#2a394f',
+    pulse:'#ff48c4', arc:'#e6b17a', field:'#49f3ff'
+  };
+
+  function drawMap(map){
+    const tw = canvas.width/state.gridW, th = canvas.height/state.gridH;
+    for(let y=0;y<state.gridH;y++){
+      for(let x=0;x<state.gridW;x++){
+        const t = map[y][x];
+        if(t===0){
+          const alt = ((x+y)&1)===0;
+          ctx.fillStyle = alt?colors.floorAlt:colors.floor;
+        } else if(t===1){ ctx.fillStyle = colors.wall; }
+        else { ctx.fillStyle = colors.door; }
+        ctx.fillRect(x*tw, y*th, tw, th);
+        // luz fria suave no centro
+        if(t===0){
+          const cx = (x/state.gridW - 0.5), cy = (y/state.gridH - 0.5);
+          const d = Math.hypot(cx*0.75, cy*0.45);
+          const glow = Math.max(0, 0.09 - d*0.09);
+          if(glow>0){ ctx.fillStyle = `rgba(135,166,199,${glow})`; ctx.fillRect(x*tw, y*th, tw, th); }
+        }
+      }
+    }
+  }
+
+  function drawPlayer(p){
+    const tw = canvas.width/state.gridW, th = canvas.height/state.gridH;
+    const px = p.x*tw, py = p.y*th;
+    ctx.fillStyle = p.color; ctx.fillRect(px+tw*0.25, py+th*0.2, tw*0.5, th*0.5);
+    ctx.fillStyle = '#22262f'; ctx.fillRect(px+tw*0.3, py+th*0.05, tw*0.4, th*0.18);
+    // ataque flash
+    if(p.attackFlash>0){ ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(px+tw*0.2, py+th*0.1, tw*0.6, th*0.6); }
+  }
+
+  function drawDemo(e){
+    const tw = canvas.width/state.gridW, th = canvas.height/state.gridH;
+    const px = e.x*tw, py = e.y*th;
+    ctx.fillStyle = '#38040a'; ctx.fillRect(px+tw*0.22, py+th*0.12, tw*0.56, th*0.58);
+    ctx.fillStyle = '#b50f2d'; ctx.fillRect(px+tw*0.3, py+th*0.1, tw*0.4, th*0.18);
+    ctx.fillStyle = '#ff4761'; ctx.fillRect(px+tw*0.36, py+th*0.12, tw*0.28, th*0.08);
+  }
+
+  function drawItem(it){
+    const tw = canvas.width/state.gridW, th = canvas.height/state.gridH;
+    const px = it.x*tw, py = it.y*th;
+    if(it.type==='key'){ ctx.fillStyle = '#f6d66b'; ctx.fillRect(px+tw*0.4, py+th*0.35, tw*0.2, th*0.3); }
+    else if(it.type==='waffle'){ ctx.fillStyle='#c79b4b'; ctx.fillRect(px+tw*0.35, py+th*0.4, tw*0.3, th*0.18); }
+    else { ctx.fillStyle='#49f3ff'; ctx.fillRect(px+tw*0.4, py+th*0.4, tw*0.2, th*0.2); }
+  }
+
+  // Efeitos
+  function drawPulse(eff){
+    const tw = canvas.width/state.gridW, th = canvas.height/state.gridH;
+    const cx = eff.x*tw + tw/2, cy = eff.y*th + th/2;
+    ctx.strokeStyle = 'rgba(255,72,196,0.85)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, eff.r*tw, 0, Math.PI*2); ctx.stroke();
+  }
+  function drawArc(eff){
+    const tw = canvas.width/state.gridW, th = canvas.height/state.gridH;
+    const cx = eff.x*tw + tw/2, cy = eff.y*th + th/2;
+    ctx.strokeStyle = 'rgba(230,177,122,0.9)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, tw*0.6, Math.PI*0.1, Math.PI*0.9); ctx.stroke();
+  }
+  function drawField(eff){
+    const tw = canvas.width/state.gridW, th = canvas.height/state.gridH;
+    const x = eff.x*tw, y = eff.y*th;
+    ctx.fillStyle = 'rgba(73,243,255,0.18)'; ctx.fillRect(x, y, tw, th);
+  }
+
+  // Entidades
+  const CHAR = {
+    eleven: { key:'eleven', color:'#ff48c4', speed:4.2, ability:{ name:'Telecinese', cost:22, cd:0.9 } },
+    steve:  { key:'steve',  color:'#e6b17a', speed:4.0, ability:{ name:'Taco', cost:18, cd:0.75 } },
+    dustin: { key:'dustin', color:'#49f3ff', speed:3.8, ability:{ name:'Gadget', cost:24, cd:4.5 } }
+  };
+
+  function createPlayer(key){
+    const b = CHAR[key];
+    return { key:b.key, color:b.color, x:3, y:9, vx:0, vy:0, speed:b.speed, energy:100, cooldown:0, hp:3, attackFlash:0, ability:b.ability };
+  }
+
+  function spawnEnemy(){
+    const side = Math.random()<0.5 ? 1 : state.gridW-2;
+    const e = { x:side, y:Math.floor(rand(2, state.gridH-3)), speed:{easy:2.6, normal:3.2, hard:3.8}[state.difficulty], alive:true, zig: rand(0.5,1.2), knock:0 };
+    state.enemies.push(e);
+  }
+  function spawnItem(){
+    const r = Math.random();
+    const type = r<0.5?'waffle' : r<0.75?'key' : 'energy';
+    const it = { type, x:Math.floor(rand(2, state.gridW-3)), y:Math.floor(rand(2, state.gridH-3)), t:12 };
+    state.items.push(it);
+  }
+
+  // Habilidades/ataque
+  function tryAbility(){
+    const p = state.player; if(!p || state.paused) return;
+    if(p.cooldown>0 || p.energy < p.ability.cost) return;
+    p.cooldown = p.ability.cd; p.energy = clamp(p.energy - p.ability.cost, 0, 100);
+    p.attackFlash = 0.12;
+    if(p.key==='eleven'){ sPulse(); pushPulse(p.x, p.y, 2.8, 1.0, true); }
+    else if(p.key==='steve'){ sImpact('gold'); pushArc(p.x, p.y, 0.35); }
+    else { sFreeze(); pushField(p.x, p.y, 2.8); }
+  }
+
+  function usePulseAt(gx, gy){
+    sPulse();
+    pushPulse(gx, gy, 2.6, 1.0, true);
+  }
+
+  function pushPulse(cx, cy, maxR, killR, kill){
+    const eff = { type:'pulse', x:cx, y:cy, r:0.2, maxR };
+    state.effects.push(eff);
+    state.enemies.forEach(e=>{
+      const d = dist(cx, cy, e.x, e.y);
+      if(kill && d < killR){ e.alive=false; sImpact('red'); }
+      else if(d < maxR){
+        const dx = e.x - cx, dy = e.y - cy, len = Math.max(0.0001, Math.hypot(dx,dy));
+        e.knock = 0.22; e.x += (dx/len) * 0.6; e.y += (dy/len) * 0.6;
+      }
+    });
+  }
+  function pushArc(cx, cy, t){
+    const eff = { type:'arc', x:cx, y:cy, t };
+    state.effects.push(eff);
+    state.enemies.forEach(e=>{
+      const d = dist(cx, cy, e.x, e.y);
+      if(d < 1.1){ e.alive=false; sImpact('red'); }
+      else if(d < 2.0){ e.knock = 0.18; }
+    });
+  }
+  function pushField(cx, cy, t){
+    const eff = { type:'field', x:cx, y:cy, t };
+    state.effects.push(eff);
+  }
+
+  // Movimento e colisão de parede
+  function isBlocked(nx, ny){
+    const x = Math.round(nx), y = Math.round(ny);
+    const t = state.map[y]?.[x];
+    return t===1;
+  }
+
+  // Loop
+  let last = performance.now(), spawnT=0, itemT=0;
+  function update(dt){
+    const p = state.player; if(!p) return;
+    // movimento
+    const ax = (keysDown['KeyD']?1:0) + (keysDown['KeyA']?-1:0);
+    const ay = (keysDown['KeyS']?1:0) + (keysDown['KeyW']?-1:0);
+    const len = Math.hypot(ax,ay);
+    const nx = len?ax/len:0, ny = len?ay/len:0;
+    let tx = clamp(p.x + nx * p.speed * dt, 1, state.gridW-2);
+    let ty = clamp(p.y + ny * p.speed * dt, 1, state.gridH-2);
+    if(!isBlocked(tx, p.y)) p.x = tx;
+    if(!isBlocked(p.x, ty)) p.y = ty;
+
+    // energia e cooldown
+    p.cooldown = Math.max(0, p.cooldown - dt);
+    p.attackFlash = Math.max(0, p.attackFlash - dt);
+    p.energy = clamp(p.energy + dt*7, 0, 100);
+
+    // spawns
+    const mult = {easy:0.7, normal:1.0, hard:1.35}[state.difficulty];
+    spawnT += dt; itemT += dt;
+    if(spawnT > (0.9/mult)){ spawnT=0; spawnEnemy(); }
+    if(itemT > 2.8){ itemT=0; spawnItem(); }
+
+    // inimigos
+    state.enemies.forEach(e=>{
+      if(!e.alive) return;
+      if(e.knock>0){ e.knock -= dt; } else {
+        const dx = Math.sign(p.x - e.x), dy = Math.sign(p.y - e.y);
+        const zig = Math.sin(state.time * 2 * e.zig) * 0.4;
+        e.x = clamp(e.x + (dx*e.speed*0.6 + zig*0.6) * dt, 1, state.gridW-2);
+        e.y = clamp(e.y + (dy*e.speed*0.6) * dt, 1, state.gridH-2);
+      }
+      // colisão com player
+      if(dist(e.x,e.y,p.x,p.y) < 0.6){
+        e.alive=false; sImpact('red');
+        p.hp -= 1;
+        if(p.hp<=0){ gameOver(); }
+      }
+    });
+    state.enemies = state.enemies.filter(e=>e.alive);
+
+    // itens
+    state.items.forEach(it=>{
+      it.t -= dt;
+      if(dist(it.x,it.y,p.x,p.y) < 0.6){
+        if(it.type==='key'){ state.keys += 1; slotKey.style.background = '#f6d66b'; }
+        else if(it.type==='waffle'){ state.score += 1; slotWaffle.style.background = '#c79b4b'; sImpact('gold'); }
+        else { p.energy = clamp(p.energy + 25, 0, 100); sFreeze(); }
+        it.t = -1;
+      }
+    });
+    state.items = state.items.filter(it=>it.t>0);
+
+    // portas trancadas: abrir com chave
+    // esquerda (4,2) e direita (7,W-3) de buildMap
+    const px = Math.round(p.x), py = Math.round(p.y);
+    if(state.keys>0){
+      // verifica porta próxima
+      const nearLeft = dist(px, py, 2, 4) < 1.0;
+      const nearRight = dist(px, py, state.gridW-3, 7) < 1.0;
+      if(nearLeft && state.map[4][2]===2){ state.map[4][2]=0; state.keys -= 1; keysEl.textContent = 'Chaves: '+state.keys; slotKey.style.background=''; sImpact('gold'); }
+      if(nearRight && state.map[7][state.gridW-3]===2){ state.map[7][state.gridW-3]=0; state.keys -= 1; keysEl.textContent = 'Chaves: '+state.keys; slotKey.style.background=''; sImpact('gold'); }
+    }
+
+    // efeitos
+    state.effects.forEach(eff=>{
+      if(eff.type==='pulse'){ eff.r += dt*3.5; if(eff.r >= eff.maxR) eff.done=true; }
+      else if(eff.type==='arc'){ eff.t -= dt; if(eff.t<=0) eff.done=true; }
+      else if(eff.type==='field'){ eff.t -= dt; if(eff.t<=0) eff.done=true;
+        // slow local
+        state.enemies.forEach(en=>{ if(dist(eff.x, eff.y, en.x, en.y) < 1.2) en.speed *= 0.98; });
+      }
+    });
+    state.effects = state.effects.filter(e=>!e.done);
+
+    // level up por waffles
+    const target = 10 * state.level;
+    if(state.score >= target){
+      state.level += 1;
+      sImpact('gold');
+      for(let i=0;i<3;i++) spawnEnemy();
+    }
+
+    // HUD
+    scoreEl.textContent = 'Waffles: ' + state.score;
+    levelEl.textContent = 'Nível: ' + state.level;
+    keysEl.textContent = 'Chaves: ' + state.keys;
+    renderHearts(p.hp);
+  }
+
+  function renderHearts(hp){
+    heartsEl.innerHTML = '';
+    for(let i=0;i<Math.max(0,hp);i++){
+      const d = document.createElement('div');
+      d.className='heart';
+      heartsEl.appendChild(d);
+    }
+  }
+
+  function render(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawMap(state.map);
+    // efeitos de campo
+    state.effects.forEach(eff=>{ if(eff.type==='field') drawField(eff); });
+    // itens
+    state.items.forEach(drawItem);
+    // player
+    if(state.player) drawPlayer(state.player);
+    // inimigos
+    state.enemies.forEach(drawDemo);
+    // efeitos de ataque
+    state.effects.forEach(eff=>{ if(eff.type==='pulse') drawPulse(eff); else if(eff.type==='arc') drawArc(eff); });
+    // bordas retrô
+    ctx.fillStyle='rgba(0,0,0,0.25)';
+    ctx.fillRect(0,0,canvas.width,6);
+    ctx.fillRect(0,canvas.height-6,canvas.width,6);
+  }
+
+  function loop(now=performance.now()){
+    const dt = Math.min(0.033, (now - last)/1000); last = now;
+    if(state.running && !state.paused){ state.time += dt; update(dt); render(); }
+    requestAnimationFrame(loop);
+  }
+
+  // Fluxo
+  startBtn.addEventListener('click', ()=>{
+    begin(chosen, difficultySel.value, modeSel.value, qualitySel.value);
+  });
+  resumeBtn.addEventListener('click',()=>{ state.paused=false; overlay.classList.add('hidden'); });
+  restartBtn.addEventListener('click',()=>{ reset(); });
+  menuBtn.addEventListener('click',()=>{ toMenu(); });
+  qualitySel.addEventListener('change',(e)=>{ setQuality(e.target.value); });
+
+  function begin(charKey, difficulty, mode, quality){
+    state.difficulty=difficulty; state.mode=mode; state.quality=quality;
+    state.map = buildMap();
+    state.player = createPlayer(charKey);
+    state.enemies=[]; state.items=[]; state.effects=[];
+    state.level=1; state.score=0; state.keys=0; state.over=false; state.paused=false;
+    slotKey.style.background=''; slotWaffle.style.background='';
+    menu.style.display='none';
+    setQuality(quality);
+    state.running=true;
+  }
+  function reset(){
+    state.enemies=[]; state.items=[]; state.effects=[];
+    state.level=1; state.score=0; state.keys=0; state.player.hp=3; state.over=false; state.paused=false;
+    overlay.classList.add('hidden');
+    renderHearts(state.player.hp);
+    slotKey.style.background=''; slotWaffle.style.background='';
+  }
+  function toMenu(){ state.running=false; state.paused=false; state.over=false; menu.style.display='block'; overlay.classList.add('hidden'); }
+  function togglePause(){ if(!state.running) return; state.paused=!state.paused; overlay.classList.toggle('hidden', !state.paused); document.getElementById('overlayTitle').textContent = state.paused?'Pausado':'Em jogo'; document.getElementById('overlayMsg').textContent='Pressione P para continuar.'; }
+
+  function setQuality(q){
+    const baseW = q==='cinematic'?384 : q==='balanced'?336 : 300;
+    const baseH = Math.round(baseW*9/16);
+    canvas.width = baseW; canvas.height = baseH;
+  }
+
+  // Inicia loop
+  loop();
+})();
+</script>
+</body>
+</html>
